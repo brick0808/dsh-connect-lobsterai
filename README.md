@@ -1,5 +1,7 @@
 # dsh-connect-lobsterai
 
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
+
 一个面向 DeepSeek Harness（DSH）的本地连接插件：把本机已登录的 **LobsterAI 桌面端**模型接入 DSH，并提供积分倍率、只读积分概览、逐模型设置、多账号与每日签到能力。
 
 > 当前版本：`0.1.0`，面向 DSH `0.3.0-rc.3`。产品形态参考了 `dsh-connect-workbuddy`（倍率目录、逐模型开关、账号池、签到与胶囊读数），按“先做简单可用版本”的原则独立实现，没有引入 WorkBuddy 的 OAuth、设备参数、图片/视频生成或搜索桥接。
