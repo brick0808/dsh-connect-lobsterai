@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { en, formatTemplate as fmt, zh } from './i18n.js'
 import {
@@ -194,11 +194,37 @@ function CreditItems({ items, english, t }) {
   )
 }
 
+/* 整页和设置页可能同时挂载同一张卡片：状态放模块级共享，任一实例的动作结果都会同步到另一实例。 */
+let sharedState = null
+const sharedStateListeners = new Set()
+
+function getSharedState() {
+  return sharedState
+}
+
+function subscribeSharedState(listener) {
+  sharedStateListeners.add(listener)
+  return () => { sharedStateListeners.delete(listener) }
+}
+
+function publishSharedState(nextOrUpdater) {
+  const next = typeof nextOrUpdater === 'function' ? nextOrUpdater(sharedState) : nextOrUpdater
+  if (next === sharedState) return
+  sharedState = next
+  for (const listener of [...sharedStateListeners]) {
+    try {
+      listener()
+    } catch (error) {
+      console.error('[dsh-connect-lobsterai] 卡片状态监听器执行失败：', error)
+    }
+  }
+}
+
 export function LobsterSettingsCard(props) {
   const t = props.t ?? (key => key)
   const english = isEnglishUi()
-  const [state, setState] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const state = useSyncExternalStore(subscribeSharedState, getSharedState, getSharedState)
+  const [loading, setLoading] = useState(() => getSharedState() === null)
   const [busy, setBusy] = useState('')
   const [notice, setNotice] = useState(null)
   const [loadError, setLoadError] = useState('')
@@ -225,14 +251,16 @@ export function LobsterSettingsCard(props) {
 
   useEffect(() => {
     let active = true
-    setLoading(true)
     setLoadError('')
+    if (getSharedState() === null) setLoading(true)
     apiRequest('/state').then((result) => {
       if (!active) return
-      setState(result.state)
+      publishSharedState(result.state)
     }).catch((error) => {
       if (!active) return
-      setLoadError(error?.message || String(error))
+      const message = error?.message || String(error)
+      if (getSharedState() === null) setLoadError(message)
+      else showNotice('error', `${t('loadError')}：${message}`)
     }).finally(() => {
       if (active) setLoading(false)
     })
@@ -248,7 +276,7 @@ export function LobsterSettingsCard(props) {
         ...(body === undefined ? {} : { body }),
       })
       if (!aliveRef.current) return result
-      if (result.state) setState(result.state)
+      if (result.state) publishSharedState(result.state)
       if (result.warning) showNotice('warn', `${okText ?? ''}${okText ? '：' : ''}${result.warning}`)
       else if (okText) showNotice('ok', okText)
       return result
@@ -268,7 +296,7 @@ export function LobsterSettingsCard(props) {
     try {
       const result = await apiRequest('/overview?fresh=1')
       if (!aliveRef.current) return
-      if (result.overview) setState(previous => previous ? { ...previous, overview: result.overview } : previous)
+      if (result.overview) publishSharedState(previous => previous ? { ...previous, overview: result.overview } : previous)
     } catch (error) {
       showNotice('error', `${t('creditsError')}：${error?.message || String(error)}`)
     } finally {
@@ -289,7 +317,7 @@ export function LobsterSettingsCard(props) {
     try {
       const result = await apiRequest('/checkin', { method: 'POST', body: {} })
       if (!aliveRef.current) return
-      if (result.state) setState(result.state)
+      if (result.state) publishSharedState(result.state)
       if (result.alreadyCheckedIn) showNotice('ok', t('noticeCheckinAlready'))
       else showNotice('ok', fmt(t('checkinSuccess'), { reward: result.creditsGranted ?? 0 }))
     } catch (error) {
@@ -943,6 +971,18 @@ function registerMainPage(ctx, t, namespace) {
 
 let panelRowDisposers = []
 
+/** 入口被关掉且当前正停在整页时，把中央栏还给会话，避免留下没有侧栏入口的悬空页。 */
+function leavePanelIfRowHidden(ctx) {
+  if (sidebarRowWanted()) return
+  try {
+    const layout = ctx.get('layout')
+    if (layout?.panelInfo?.getSnapshot?.()?.activePanelId !== PANEL_ID) return
+    layout.selectPanel(null)
+  } catch (error) {
+    console.warn('[dsh-connect-lobsterai] 关闭侧边栏入口时返回会话失败：', error)
+  }
+}
+
 /** 侧边栏那一行；先撤再注册，因为同一个 id 不能重复注册。 */
 function syncPanelRow(ctx, t, namespace) {
   for (const dispose of panelRowDisposers.splice(0)) {
@@ -969,7 +1009,10 @@ export function apply(ctx) {
     const t = ctx.locale.bind(namespace)
 
     registerMainPage(ctx, t, namespace)
-    ctx.effect(() => subscribeSidebarRowWanted(() => syncPanelRow(ctx, t, namespace)), 'dsh-connect-lobsterai: sidebar row toggle')
+    ctx.effect(() => subscribeSidebarRowWanted(() => {
+      syncPanelRow(ctx, t, namespace)
+      leavePanelIfRowHidden(ctx)
+    }), 'dsh-connect-lobsterai: sidebar row toggle')
     syncPanelRow(ctx, t, namespace)
 
     ctx.slots.inject('settings.section', () => {
