@@ -155,4 +155,4 @@ npm run build     # esbuild 生成 lib/index.js 与 lib/client.js
 
 ## 授权
 
-本项目以 [MIT License](LICENSE) 开源。LobsterAI 名称及原始图标的相关权利归其权利人所有；本项目为第三方本地连接插件，与 LobsterAI 官方无关。
+本项目以 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) 许可（source-available，非 OSI 开源许可）。LobsterAI 名称及原始图标的相关权利归其权利人所有；本项目为第三方本地连接插件，与 LobsterAI 官方无关。
